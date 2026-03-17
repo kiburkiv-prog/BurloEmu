@@ -30,7 +30,7 @@ public:
         xr = 0;
         yr = 0;
         pc = 0xFFFC;
-        sp = 0xFD;
+        sp = 0xFC;
         cflag = 0;
         zflag = 1;
         iflag = 1;
@@ -246,6 +246,9 @@ public:
 
 
 
+    u_int8_t get_status(){
+        return (128 * nflag)  | (64 *vflag) | (32) | (16) | (8 *dflag) | (4 *iflag) | (2 *zflag) * (1 *cflag);
+    }
 
 
     //instructions
@@ -365,7 +368,7 @@ public:
     }
     //sty
     void sty(u_int16_t arg, u_int8_t pcp, int cyclesp){
-        write88(arg, yr);
+        write8(arg, yr);
         cycles += cyclesp;
         pc += pcp;
     }
@@ -572,6 +575,122 @@ public:
         pc += pcp;
         cycles += cyclesp;
     }
+    //cmp
+    void cmp(u_int8_t arg, u_int8_t pcp, int cyclesp){
+        cflag = ar >= arg;
+        zflag = ar == arg;
+        nflag = (ar - arg) >> 7;
+        pc += pcp;
+        cycles += cyclesp;
+    }
+    //cpx
+    void cpx(u_int8_t arg, u_int8_t pcp, int cyclesp){
+        cflag = xr >= arg;
+        zflag = xr == arg;
+        nflag = (xr - arg) >> 7;
+        pc += pcp;
+        cycles += cyclesp;
+    }
+    //cpy
+    void cpy(u_int8_t arg, u_int8_t pcp, int cyclesp){
+        cflag = yr >= arg;
+        zflag = yr == arg;
+        nflag = (yr - arg) >> 7;
+        pc += pcp;
+        cycles += cyclesp;
+    }
+    //pha
+    void pha(){
+        write8(0x0100 + sp, ar);
+        sp -= 1;
+        bflag = true;
+        pc += 1;
+        cycles += 3;
+    }
+    //pla
+    void pla(){
+        sp = sp + 1;
+        ar = read8(0x0100 + sp);
+        zflag = ar == 0;
+        nflag = ar >> 7;
+        cycles += 4;
+        pc += 1;
+
+    }
+    //php
+    void php(){
+        write8(0x0100 + sp, get_status());
+        sp = sp - 1;
+        bflag = 1;
+        pc += 1;
+        cycles += 3;
+    }
+    //plp
+    void plp(){
+        sp -= 1;
+        u_int8_t arg = read8(0x0100 + sp);
+        cflag = arg  & 0b00000001;
+        zflag = (arg >> 1) & 0b00000001;
+        iflag = (arg >> 2) & 0b00000001;
+        dflag = (arg >> 3) & 0b00000001;
+        vflag = (arg >> 6) & 0b00000001;
+        nflag = arg >> 7;
+        pc += 1;
+        cycles += 4;
+    }
+    //jmp
+    void jmp(u_int16_t arg, u_int8_t pcp, int cyclesp){
+        pc = arg;
+        cycles += cyclesp;
+    }
+    //jsr
+    void jsr(u_int16_t arg, u_int8_t pcp, int cyclesp){
+        write8(sp + 0x0100, (pc + 2) >> 8);
+        sp -= 1;
+        write8(sp + 0x0100, (pc + 2) & 0b0000000011111111);
+        sp -= 1;
+        pc = arg;
+        cycles += cyclesp;
+    }
+
+    //rts
+    void rts(){
+        sp += 1;
+        pc = read8(sp + 0x0100);
+        sp += 1;
+        pc = (pc >> 8) | u_int16_t(read8(sp + 0x0100)) << 8;
+        pc += 1;
+        cycles += 1;
+    }
+    //brk
+    void brk(){
+        write8(sp + 0x0100, (pc + 2) >> 8);
+        sp -= 1;
+        write8(sp + 0x0100, (pc + 2) & 0b0000000011111111);
+        sp -= 1;
+        write8(sp + 0x0100, get_status());
+        sp -= 1;
+        pc = 0xFFFE;
+        iflag = 1;
+        bflag = 1;
+        pc += 1;
+        cycles += 7;
+    }
+    //rti
+    void rti(){
+        sp += 1;
+        u_int8_t arg = read8(sp + 0x0100);
+        cflag = arg & 0b00000001;
+        zflag = (arg >> 1) & 0b00000001;
+        iflag = (arg >> 2) & 0b00000001;
+        dflag = (arg >> 3) & 0b00000001;
+        vflag = (arg >> 6) & 0b00000001;
+        nflag = arg >> 7;
+        pc += 1;
+        cycles += 7;
+    }
+
+
 
 
 
@@ -805,15 +924,14 @@ public:
             case(0xB8):
                 clv();
                 return 0;
+            //brk
             case(0x00):
-                cycles += 7;
+                brk();
                 isbreak = true;
-                pc += 1;
                 return 0;
             //rts
             case(0x60):
-                pc += 1;
-                cycles += 6;
+                rts();
                 return 0;
             //sbc
             case(0xE9):
@@ -1086,6 +1204,106 @@ public:
                 arg = get_argument('a', false, false);
                 bit(arg, 3, 4);
                 return 0;
+            //cmp
+            case(0xC9):
+                arg = get_argument('M', false, false);
+                cmp(arg, 2, 2);
+                return 0;
+            case(0xC5):
+                arg = get_argument('Z', false, false);
+                cmp(arg, 2, 3);
+                return 0;
+            case(0xD5):
+                arg = get_argument('Z', true, false);
+                cmp(arg, 2, 4);
+                return 0;
+            case(0xCD):
+                arg = get_argument('a', false, false);
+                cmp(arg, 3, 4);
+                return 0;
+            case(0xDD):
+                arg = get_argument('a', true, false, true);
+                cmp(arg, 3, 4);
+                return 0;
+            case(0xD9):
+                arg = get_argument('a', true, true, true);
+                cmp(arg, 3, 4);
+                return 0;
+            case(0xC1):
+                arg = get_argument('d', true, false);
+                cmp(arg, 2, 6);
+                return 0;
+            case(0xD1):
+                arg = get_argument('d', true, true, true);
+                cmp(arg, 2, 5);
+                return 0;
+            //cpx
+            case(0xE0):
+                arg = get_argument('M', false, false);
+                cpx(arg, 2, 2);
+                return 0;
+            case(0xE4):
+                arg = get_argument('Z', false, false);
+                cpx(arg, 2, 3);
+                return 0;
+            case(0xEC):
+                arg = get_argument('a', false, false);
+                cpx(arg, 3, 4);
+                return 0;
+            //cpy
+            case(0xC0):
+                arg = get_argument('M', false, false);
+                cpy(arg, 2, 2);
+                return 0;
+            case(0xC4):
+                arg = get_argument('Z', false, false);
+                cpy(arg, 2, 3);
+                return 0;
+            case(0xCC):
+                arg = get_argument('a', false, false);
+                cpy(arg, 3, 4);
+                return 0;
+            //pha
+            case(0x48):
+                pha();
+                return 0;
+            //pla
+            case(0x68):
+                pla();
+                return 0;
+            //php
+            case(0x08):
+                php();
+                return 0;
+            //plp
+            case(0x28):
+                plp();
+                return 0;
+            //rti
+            case(0x40):
+                rti();
+                return 0;
+            //jmp
+            case(0x4C):
+                arg16 = get_argument_addr('a', false, false);
+                jmp(arg16, 3, 3);
+                return 0;
+            case(0x6C):
+                arg16 = get_argument_addr('d', false, false);
+                jmp(arg16, 3, 5);
+                return 0;
+            //jsr
+            case(0x20):
+                arg16 = get_argument_addr('a', false, false);
+                jsr(arg16, 3, 6);
+                return 0;
+
+
+
+
+
+
+
 
 
 
